@@ -66,6 +66,7 @@ const SHARDS = {
     mythical: { start: 24, step: 1, guarantee: 121 } } },
 };
 const KEY = 'raid-mercy-v1';
+const ICON_VERSION = '20261212'; // đổi khi thay ảnh trong icons/ để tránh cache
 const cap = s => s[0].toUpperCase() + s.slice(1);
 
 // n = số pull đã làm kể từ lần cuối ra rarity này; trả về trạng thái cho pull kế tiếp
@@ -114,7 +115,7 @@ let state = load();
 const save = () => { localStorage.setItem(KEY, JSON.stringify(state)); render(); };
 
 const esc = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const iconHtml = sh => `<img class="icon" src="${sh.icon}" alt="">`;
+const iconHtml = sh => `<img class="icon" src="${sh.icon}?version=${ICON_VERSION}" alt="">`;
 
 function renderHistory() {
   const rows = state.history.map((h, i) => `<tr>
