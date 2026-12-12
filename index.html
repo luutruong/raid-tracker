@@ -17,7 +17,13 @@
   .icon { width:72px; height:72px; object-fit:contain; border:1px solid var(--gold); border-radius:4px; flex:none; }
   #history { max-width:1100px; margin:16px auto 0; padding:0 16px; }
   #history h2 { color:var(--gold); font-size:1.15rem; }
-  #history table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--gold); border-radius:8px; font-size:.9rem; }
+  #history .wrap { background:var(--card); border:1px solid var(--gold); border-radius:8px; overflow:hidden; }
+  #history table { width:100%; border-collapse:collapse; font-size:.9rem; }
+  #history tr:last-child td { border-bottom:0; }
+  #history .date { text-align:right; }
+  #history tr.got.legendary td { background:rgba(240,198,74,.12); }
+  #history tr.got.mythical td { background:rgba(239,83,80,.12); }
+  #history .gotTag { font-size:.75rem; font-weight:600; margin-left:6px; }
   #history th, #history td { padding:6px 10px; border-bottom:1px solid #22344a; text-align:left; vertical-align:middle; }
   #history th { color:var(--muted); font-weight:500; }
   #history .up { color:#7ee787; } #history .down { color:#ff9b9b; }
@@ -25,7 +31,10 @@
   .head h2 { margin:0; font-size:1.15rem; color:#e9cf6a; }
   .row { margin:10px 0; }
   .row .top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
-  .row input { width:70px; background:#0b1522; color:var(--text); border:1px solid #2c3e52; border-radius:4px; padding:3px 6px; }
+  .infoI { display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; margin-left:4px; border:1px solid var(--muted); border-radius:50%; font-size:.65rem; font-style:italic; font-weight:700; cursor:help; vertical-align:middle; position:relative; }
+  /* tooltip CSS: title gốc không hiện ở một số trình duyệt/webview */
+  .infoI:hover::after { content:attr(data-tip); position:absolute; bottom:calc(100% + 6px); right:-4px; white-space:nowrap; background:#0b1522; color:var(--text); border:1px solid var(--gold); border-radius:4px; padding:4px 8px; font-size:.75rem; font-style:normal; font-weight:400; z-index:10; }
+  .totals input { width:70px; background:#0b1522; color:var(--text); border:1px solid #2c3e52; border-radius:4px; padding:3px 6px; }
   .bar { height:6px; background:#22344a; border-radius:3px; margin-top:5px; overflow:hidden; }
   .bar div { height:100%; }
   .info { font-size:.82rem; color:var(--muted); margin-top:3px; }
@@ -34,14 +43,18 @@
   .tag { font-size:.7rem; background:var(--gold); color:#0b1522; border-radius:3px; padding:1px 4px; margin-left:4px; vertical-align:middle; }
   button.x2.on { background:var(--gold); color:#0b1522; font-weight:700; }
   .legendary { color:var(--legendary); } .mythical { color:var(--mythical); }
-  .btns { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
-  button { background:#1d3046; color:var(--text); border:1px solid #2f4862; border-radius:4px; padding:5px 10px; cursor:pointer; }
+  .btns { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:10px; }
+  button { background:#1d3046; color:var(--text); border:1px solid #2f4862; border-radius:4px; padding:8px 16px; font-size:.95rem; cursor:pointer; }
   button:hover { border-color:var(--gold); }
+  button:disabled { opacity:.4; cursor:not-allowed; border-color:#2f4862; }
   .head .tools { display:flex; gap:6px; margin-top:6px; }
   .tools button { padding:3px 8px; font-size:.8rem; }
   button.danger { background:#3a1a1f; border-color:#7a2e36; color:#ff9b9b; }
   button.danger:hover { background:#5a1f27; border-color:#ef5350; color:#fff; }
-  .totals { font-size:.82rem; color:var(--muted); margin-top:10px; border-top:1px solid #22344a; padding-top:8px; }
+  .totals .stat { display:flex; flex-direction:column; gap:2px; }
+  .totals .stat b { color:var(--text); font-size:1.05rem; }
+  .totals .owned { margin-left:auto; }
+  .totals { display:flex; align-items:flex-end; gap:20px; font-size:.82rem; color:var(--muted); margin-top:10px; border-top:1px solid #22344a; padding-top:8px; }
   footer { display:flex; gap:8px; flex-wrap:wrap; }
 </style>
 </head>
@@ -108,9 +121,9 @@ console.assert(mercy(0, SHARDS.sacred.rates.legendary, true).chance === 12, 'sac
 console.assert(mercy(0, SHARDS.cursed.rates.mythical, true).chance === 2.5, 'cursed no 2x');
 
 function blank() {
-  const s = { log: [] }; // log: [{ shard, total, x2, date }], mới nhất ở đầu
+  const s = { log: [] }; // log: [{ shard, total, owned, x2, date }], mới nhất ở đầu
   for (const [id, sh] of Object.entries(SHARDS)) {
-    s[id] = { total: 0, x2: false, counters: {}, got: {} }; // x2: shard này đang trong event 2x
+    s[id] = { total: 0, owned: 0, x2: false, counters: {}, got: {} }; // owned: số shard đang có, x2: shard này đang trong event 2x
     for (const r in sh.rates) { s[id].counters[r] = 0; s[id].got[r] = 0; }
   }
   return s;
@@ -121,9 +134,10 @@ function load() {
     const saved = JSON.parse(localStorage.getItem(KEY)) || {};
     if (Array.isArray(saved.log)) s.log = saved.log
       .filter(l => l && SHARDS[l.shard])
-      .map(l => ({ shard: l.shard, total: +l.total || 0, x2: l.x2 === true, date: String(l.date || '') }));
+      .map(l => ({ shard: l.shard, total: +l.total || 0, owned: l.owned == null ? null : +l.owned || 0, x2: l.x2 === true, got: SHARDS[l.shard].rates[l.got] ? l.got : undefined, date: String(l.date || '') }));
     for (const id in SHARDS) if (saved[id]) {
       s[id].total = +saved[id].total || 0;
+      s[id].owned = Math.max(0, +saved[id].owned || 0);
       s[id].x2 = saved[id].x2 === true;
       for (const r in s[id].counters) {
         s[id].counters[r] = +saved[id].counters?.[r] || 0;
@@ -139,7 +153,8 @@ const save = () => { localStorage.setItem(KEY, JSON.stringify(state)); render();
 const iconHtml = sh => `<img class="icon" src="${sh.icon}?version=${ICON_VERSION}" alt="">`;
 
 // ponytail: mỗi shard hiện chỉ track 1 rarity nên Total = counter đó; log không giới hạn, cắt bớt nếu localStorage đầy
-const addLog = id => state.log.unshift({ shard: id, total: Object.values(state[id].counters)[0], x2: state[id].x2, date: new Date().toISOString() });
+// got: rarity vừa ra (chỉ có ở dòng Got) để highlight trong log
+const addLog = (id, got) => state.log.unshift({ shard: id, total: Object.values(state[id].counters)[0], owned: state[id].owned, x2: state[id].x2, got, date: new Date().toISOString() });
 
 // diff so với dòng log trước đó của cùng shard (dòng đầu tiên của shard so với 0)
 function logDiffs(log) {
@@ -154,14 +169,15 @@ console.assert(JSON.stringify(logDiffs([{ shard: 'a', total: 8 }, { shard: 'b', 
 
 function renderLog() {
   const diffs = logDiffs(state.log);
-  const rows = state.log.map((l, i) => `<tr>
+  const rows = state.log.map((l, i) => `<tr${l.got ? ` class="got ${l.got}"` : ''}>
     <td>${iconHtml(SHARDS[l.shard])}</td>
-    <td>${SHARDS[l.shard].name}${l.x2 ? '<span class="tag">2x</span>' : ''}</td>
+    <td>${SHARDS[l.shard].name}${l.x2 ? '<span class="tag">2x</span>' : ''}${l.got ? `<span class="gotTag ${l.got}">Got ${cap(l.got)}</span>` : ''}</td>
     <td>${l.total}${diffs[i] ? ` <span class="${diffs[i] > 0 ? 'up' : 'down'}">(${diffs[i] > 0 ? '+' : ''}${diffs[i]})</span>` : ''}</td>
-    <td>${new Date(l.date).toLocaleString('vi-VN')}</td>
+    <td>${l.owned ?? '—'}</td>
+    <td class="date">${new Date(l.date).toLocaleString('vi-VN')}</td>
   </tr>`).join('');
   document.getElementById('history').innerHTML = `<h2>Lịch sử thay đổi (${state.log.length})</h2>` +
-    (rows ? `<table><tr><th>Icon</th><th>Type</th><th>Total</th><th>Date</th></tr>${rows}</table>`
+    (rows ? `<div class="wrap"><table><tr><th>Icon</th><th>Type</th><th>Total</th><th>Shards</th><th class="date">Date</th></tr>${rows}</table></div>`
           : '<p class="info">Chưa có thay đổi nào.</p>');
 }
 
@@ -179,13 +195,13 @@ function render() {
       if (!m.guaranteed) info += ` · còn ${m.toGuarantee + 1} pull tới guaranteed (pull ${cfg.guarantee})`;
       return `<div class="row">
         <div class="top"><span><b class="${r}">${cap(r)}</b><span class="chance ${m.chance > m.base ? 'hot' : ''}">${+m.chance.toFixed(1)}%</span>${st.x2 && cfg.x2 ? '<span class="tag">2x</span>' : ''}</span>
-          <label>pulls since <input type="number" min="0" value="${n}" data-set="${id}.${r}"></label></div>
+          <span class="info">pulls since <b style="color:var(--text);font-size:1rem">${n}</b></span></div>
         <div class="bar"><div style="width:${pct}%;background:var(--${r})"></div></div>
         <div class="info">${info} · base ${m.base}% · mercy từ pull ${cfg.start + 1}, +${cfg.step}%/pull</div>
       </div>`;
     }).join('');
-    const gotBtns = Object.keys(sh.rates).map(r => `<button class="${r}" data-got="${id}.${r}">Got ${cap(r)}</button>`).join('');
-    const totals = Object.keys(sh.rates).map(r => `${cap(r)}: ${st.got[r]}`).join(' · ');
+    const gotBtns = Object.keys(sh.rates).map(r => `<button class="${r}" data-got="${id}.${r}" ${st.owned < 1 ? 'disabled' : ''}>Got ${cap(r)}</button>`).join('');
+    const totals = Object.keys(sh.rates).map(r => `<div class="stat"><span>${cap(r)}</span><b class="${r}">${st.got[r]}</b></div>`).join('');
     return `<section class="card">
       <div class="head">${img}<div><h2>${sh.name}</h2>
         <div class="tools">
@@ -195,24 +211,30 @@ function render() {
       </div>
       ${rows}
       <div class="btns">
-        <button data-add="${id}.1">+1</button><button data-add="${id}.10">+10</button>
+        ${[1, 10].map(k => `<button data-add="${id}.${k}" ${st.owned < k ? 'disabled' : ''}>+${k}</button>`).join('')}
         ${gotBtns}
       </div>
-      <div class="totals">Tổng pull: ${st.total} · ${totals}</div>
+      <div class="totals"><div class="stat"><span>Tổng pull</span><b>${st.total}</b></div>${totals}
+        <label class="stat owned"><span>Đang có<span class="infoI" data-tip="Số shards bạn đang có trong game">i</span></span><input type="number" min="0" value="${st.owned}" data-owned="${id}"></label></div>
     </section>`;
   }).join('');
 }
 
 document.getElementById('app').addEventListener('click', e => {
   const d = e.target.dataset;
-  let id;
+  let id, got;
   if (d.add) {
     const [s, k] = d.add.split('.'); id = s;
+    if (state[id].owned < +k) return;
+    state[id].owned -= +k;
     state[id].total += +k;
     for (const r in state[id].counters) state[id].counters[r] += +k;
   } else if (d.got) {
     const [s, r] = d.got.split('.'); id = s;
+    if (state[id].owned < 1) return;
+    state[id].owned--; state[id].total++; // Got = mở 1 shard
     state[id].counters[r] = 0; state[id].got[r]++;
+    got = r;
   } else if (d.reset) {
     id = d.reset;
     if (!confirm('Reset mercy counters của ' + SHARDS[id].name + '?')) return;
@@ -221,15 +243,15 @@ document.getElementById('app').addEventListener('click', e => {
     state[d.x2].x2 = !state[d.x2].x2;
     return save(); // bật/tắt 2x không phải thay đổi counter, không ghi log
   } else return;
-  addLog(id);
+  addLog(id, got);
   save();
 });
 document.getElementById('app').addEventListener('change', e => {
-  if (!e.target.dataset.set) return;
-  const [id, r] = e.target.dataset.set.split('.');
+  const id = e.target.dataset.owned;
+  if (!id) return;
   const v = Math.max(0, parseInt(e.target.value) || 0);
-  if (v === state[id].counters[r]) return render();
-  state[id].counters[r] = v;
+  if (v === state[id].owned) return render();
+  state[id].owned = v;
   addLog(id);
   save();
 });
