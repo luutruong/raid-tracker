@@ -31,8 +31,7 @@
   .hot { color:#7ee787; font-weight:600; }
   .chance { font-size:1.15rem; font-weight:700; margin-left:8px; }
   .tag { font-size:.7rem; background:var(--gold); color:#0b1522; border-radius:3px; padding:1px 4px; margin-left:4px; vertical-align:middle; }
-  header { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
-  #x2.on { background:var(--gold); color:#0b1522; font-weight:700; }
+  button.x2.on { background:var(--gold); color:#0b1522; font-weight:700; }
   .legendary { color:var(--legendary); } .mythical { color:var(--mythical); }
   .btns { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
   button { background:#1d3046; color:var(--text); border:1px solid #2f4862; border-radius:4px; padding:5px 10px; cursor:pointer; }
@@ -43,11 +42,8 @@
 </head>
 <body>
 <header>
-  <div>
-    <h1>Raid Summon Mercy Tracker</h1>
-    <small style="color:var(--muted)">Dữ liệu lưu trong localStorage của trình duyệt này. Nhớ Export để backup.</small>
-  </div>
-  <button id="x2" title="Event 2x: Ancient, Void Legendary và Primal Mythical 0.5% → 1%"></button>
+  <h1>Raid Summon Mercy Tracker</h1>
+  <small style="color:var(--muted)">Dữ liệu lưu trong localStorage của trình duyệt này. Nhớ Export để backup.</small>
 </header>
 <main id="app"></main>
 <section id="history"></section>
@@ -66,7 +62,7 @@ const SHARDS = {
   void: { name: 'Void Shard', icon: 'icons/void.png', rates: {
     legendary: { base: 0.5, x2: true, start: 200, step: 5, guarantee: 220 } } },
   sacred: { name: 'Sacred Shard', icon: 'icons/sacred.png', rates: {
-    legendary: { base: 6, start: 12, step: 2, guarantee: 58 } } },
+    legendary: { base: 6, x2: true, start: 12, step: 2, guarantee: 58 } } },
   primal: { name: 'Primal Shard', icon: 'icons/primal.png', rates: {
     mythical: { base: 0.5, x2: true, start: 200, step: 10, guarantee: 209 } } },
   // base 2.5 suy từ game: counter 40 hiện 19.5% = 2.5 + (41 - 24) * 1
@@ -103,12 +99,13 @@ console.assert(mercy(205, SHARDS.ancient.rates.legendary).chance === 30.5, 'anci
 console.assert(mercy(57, SHARDS.sacred.rates.legendary).chance === 100, 'sacred 57 -> 100%');
 console.assert(mercy(0, SHARDS.ancient.rates.legendary, true).chance === 1, 'ancient 2x 1%');
 console.assert(mercy(0, SHARDS.primal.rates.mythical, true).chance === 1, 'primal 2x 1%');
-console.assert(mercy(0, SHARDS.sacred.rates.legendary, true).chance === 6, 'sacred not 2x');
+console.assert(mercy(0, SHARDS.sacred.rates.legendary, true).chance === 12, 'sacred 2x 12%');
+console.assert(mercy(0, SHARDS.cursed.rates.mythical, true).chance === 2.5, 'cursed no 2x');
 
 function blank() {
-  const s = { x2: false, log: [] }; // x2: event 2x đang bật; log: [{ shard, total, date }], mới nhất ở đầu
+  const s = { log: [] }; // log: [{ shard, total, x2, date }], mới nhất ở đầu
   for (const [id, sh] of Object.entries(SHARDS)) {
-    s[id] = { total: 0, counters: {}, got: {} };
+    s[id] = { total: 0, x2: false, counters: {}, got: {} }; // x2: shard này đang trong event 2x
     for (const r in sh.rates) { s[id].counters[r] = 0; s[id].got[r] = 0; }
   }
   return s;
@@ -117,12 +114,12 @@ function load() {
   const s = blank();
   try {
     const saved = JSON.parse(localStorage.getItem(KEY)) || {};
-    s.x2 = saved.x2 === true;
     if (Array.isArray(saved.log)) s.log = saved.log
       .filter(l => l && SHARDS[l.shard])
-      .map(l => ({ shard: l.shard, total: +l.total || 0, date: String(l.date || '') }));
+      .map(l => ({ shard: l.shard, total: +l.total || 0, x2: l.x2 === true, date: String(l.date || '') }));
     for (const id in SHARDS) if (saved[id]) {
       s[id].total = +saved[id].total || 0;
+      s[id].x2 = saved[id].x2 === true;
       for (const r in s[id].counters) {
         s[id].counters[r] = +saved[id].counters?.[r] || 0;
         s[id].got[r] = +saved[id].got?.[r] || 0;
@@ -137,12 +134,12 @@ const save = () => { localStorage.setItem(KEY, JSON.stringify(state)); render();
 const iconHtml = sh => `<img class="icon" src="${sh.icon}?version=${ICON_VERSION}" alt="">`;
 
 // ponytail: mỗi shard hiện chỉ track 1 rarity nên Total = counter đó; log không giới hạn, cắt bớt nếu localStorage đầy
-const addLog = id => state.log.unshift({ shard: id, total: Object.values(state[id].counters)[0], date: new Date().toISOString() });
+const addLog = id => state.log.unshift({ shard: id, total: Object.values(state[id].counters)[0], x2: state[id].x2, date: new Date().toISOString() });
 
 function renderLog() {
   const rows = state.log.map(l => `<tr>
     <td>${iconHtml(SHARDS[l.shard])}</td>
-    <td>${SHARDS[l.shard].name}</td>
+    <td>${SHARDS[l.shard].name}${l.x2 ? '<span class="tag">2x</span>' : ''}</td>
     <td>${l.total}</td>
     <td>${new Date(l.date).toLocaleString('vi-VN')}</td>
   </tr>`).join('');
@@ -152,22 +149,19 @@ function renderLog() {
 }
 
 function render() {
-  const b = document.getElementById('x2');
-  b.textContent = `2x: ${state.x2 ? 'ON' : 'OFF'}`;
-  b.classList.toggle('on', state.x2);
   renderLog();
   document.getElementById('app').innerHTML = Object.entries(SHARDS).map(([id, sh]) => {
     const st = state[id];
     const img = iconHtml(sh);
     const rows = Object.entries(sh.rates).map(([r, cfg]) => {
-      const n = st.counters[r], m = mercy(n, cfg, state.x2);
+      const n = st.counters[r], m = mercy(n, cfg, st.x2);
       const end = cfg.guarantee;
       const pct = Math.min(100, n / end * 100);
       let info = m.guaranteed ? '<span class="hot">Pull kế tiếp chắc chắn ra!</span>'
         : m.bonus > 0 ? `<span class="hot">+${m.bonus}% mercy</span>` : `còn ${m.toStart} pull tới mercy`;
       if (!m.guaranteed) info += ` · còn ${m.toGuarantee + 1} pull tới guaranteed (pull ${cfg.guarantee})`;
       return `<div class="row">
-        <div class="top"><span><b class="${r}">${cap(r)}</b><span class="chance ${m.chance > m.base ? 'hot' : ''}">${+m.chance.toFixed(1)}%</span>${state.x2 && cfg.x2 ? '<span class="tag">2x</span>' : ''}</span>
+        <div class="top"><span><b class="${r}">${cap(r)}</b><span class="chance ${m.chance > m.base ? 'hot' : ''}">${+m.chance.toFixed(1)}%</span>${st.x2 && cfg.x2 ? '<span class="tag">2x</span>' : ''}</span>
           <label>pulls since <input type="number" min="0" value="${n}" data-set="${id}.${r}"></label></div>
         <div class="bar"><div style="width:${pct}%;background:var(--${r})"></div></div>
         <div class="info">${info} · base ${m.base}% · mercy từ pull ${cfg.start + 1}, +${cfg.step}%/pull</div>
@@ -181,6 +175,7 @@ function render() {
       <div class="btns">
         <button data-add="${id}.1">+1</button><button data-add="${id}.10">+10</button>
         ${gotBtns}<button data-reset="${id}">Reset counters</button>
+        ${Object.values(sh.rates).some(r => r.x2) ? `<button class="x2 ${st.x2 ? 'on' : ''}" data-x2="${id}" title="Event 2x: nhân đôi tỉ lệ gốc">2x: ${st.x2 ? 'ON' : 'OFF'}</button>` : ''}
       </div>
       <div class="totals">Tổng pull: ${st.total} · ${totals}</div>
     </section>`;
@@ -201,6 +196,9 @@ document.getElementById('app').addEventListener('click', e => {
     id = d.reset;
     if (!confirm('Reset mercy counters của ' + SHARDS[id].name + '?')) return;
     for (const r in state[id].counters) state[id].counters[r] = 0;
+  } else if (d.x2) {
+    state[d.x2].x2 = !state[d.x2].x2;
+    return save(); // bật/tắt 2x không phải thay đổi counter, không ghi log
   } else return;
   addLog(id);
   save();
@@ -232,7 +230,6 @@ document.getElementById('import').onchange = async e => {
     state = load(); render();
   } catch { alert('File JSON không hợp lệ'); }
 };
-document.getElementById('x2').onclick = () => { state.x2 = !state.x2; save(); };
 document.getElementById('clear').onclick = () => {
   if (confirm('Xoá toàn bộ dữ liệu?')) { state = blank(); save(); }
 };
