@@ -20,8 +20,7 @@
   #history table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--gold); border-radius:8px; font-size:.9rem; }
   #history th, #history td { padding:6px 10px; border-bottom:1px solid #22344a; text-align:left; vertical-align:middle; }
   #history th { color:var(--muted); font-weight:500; }
-  #history .icon { width:28px; height:28px; vertical-align:middle; margin-right:6px; }
-  #history button { padding:2px 8px; }
+  #history .icon { width:28px; height:28px; vertical-align:middle; }
   .head h2 { margin:0; font-size:1.15rem; color:#e9cf6a; }
   .row { margin:10px 0; }
   .row .top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
@@ -66,7 +65,7 @@ const SHARDS = {
     mythical: { start: 24, step: 1, guarantee: 121 } } },
 };
 const KEY = 'raid-mercy-v1';
-const ICON_VERSION = '20261212'; // đổi khi thay ảnh trong icons/ để tránh cache
+const ICON_VERSION = '202612122'; // đổi khi thay ảnh trong icons/ để tránh cache
 const cap = s => s[0].toUpperCase() + s.slice(1);
 
 // n = số pull đã làm kể từ lần cuối ra rarity này; trả về trạng thái cho pull kế tiếp
@@ -87,7 +86,7 @@ console.assert(mercy(11, SHARDS.sacred.rates.legendary).bonus === 0, 'sacred 0%'
 console.assert(mercy(208, SHARDS.primal.rates.mythical).guaranteed, 'primal myth 209');
 
 function blank() {
-  const s = { history: [] }; // history: [{ shard, rarity, pulls, name, date }], mới nhất ở đầu
+  const s = { log: [] }; // log: [{ shard, total, date }], mới nhất ở đầu
   for (const [id, sh] of Object.entries(SHARDS)) {
     s[id] = { total: 0, counters: {}, got: {} };
     for (const r in sh.rates) { s[id].counters[r] = 0; s[id].got[r] = 0; }
@@ -98,9 +97,9 @@ function load() {
   const s = blank();
   try {
     const saved = JSON.parse(localStorage.getItem(KEY)) || {};
-    if (Array.isArray(saved.history)) s.history = saved.history
-      .filter(h => h && SHARDS[h.shard]?.rates[h.rarity])
-      .map(h => ({ shard: h.shard, rarity: h.rarity, pulls: +h.pulls || 0, name: String(h.name || ''), date: String(h.date || '') }));
+    if (Array.isArray(saved.log)) s.log = saved.log
+      .filter(l => l && SHARDS[l.shard])
+      .map(l => ({ shard: l.shard, total: +l.total || 0, date: String(l.date || '') }));
     for (const id in SHARDS) if (saved[id]) {
       s[id].total = +saved[id].total || 0;
       for (const r in s[id].counters) {
@@ -114,25 +113,25 @@ function load() {
 let state = load();
 const save = () => { localStorage.setItem(KEY, JSON.stringify(state)); render(); };
 
-const esc = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const iconHtml = sh => `<img class="icon" src="${sh.icon}?version=${ICON_VERSION}" alt="">`;
 
-function renderHistory() {
-  const rows = state.history.map((h, i) => `<tr>
-    <td>${new Date(h.date).toLocaleString('vi-VN')}</td>
-    <td>${iconHtml(SHARDS[h.shard])}${SHARDS[h.shard].name}</td>
-    <td class="${h.rarity}">${cap(h.rarity)}</td>
-    <td>${esc(h.name) || '—'}</td>
-    <td>sau ${h.pulls} pull</td>
-    <td><button data-del="${i}" title="Xoá">✕</button></td>
+// ponytail: mỗi shard hiện chỉ track 1 rarity nên Total = counter đó; log không giới hạn, cắt bớt nếu localStorage đầy
+const addLog = id => state.log.unshift({ shard: id, total: Object.values(state[id].counters)[0], date: new Date().toISOString() });
+
+function renderLog() {
+  const rows = state.log.map(l => `<tr>
+    <td>${iconHtml(SHARDS[l.shard])}</td>
+    <td>${SHARDS[l.shard].name}</td>
+    <td>${l.total}</td>
+    <td>${new Date(l.date).toLocaleString('vi-VN')}</td>
   </tr>`).join('');
-  document.getElementById('history').innerHTML = `<h2>Lịch sử Legendary / Mythical (${state.history.length})</h2>` +
-    (rows ? `<table><tr><th>Ngày</th><th>Shard</th><th>Rarity</th><th>Champion</th><th>Pity</th><th></th></tr>${rows}</table>`
-          : '<p class="info">Chưa có. Bấm "Got Legendary/Mythical" để ghi lại.</p>');
+  document.getElementById('history').innerHTML = `<h2>Lịch sử thay đổi (${state.log.length})</h2>` +
+    (rows ? `<table><tr><th>Icon</th><th>Type</th><th>Total</th><th>Date</th></tr>${rows}</table>`
+          : '<p class="info">Chưa có thay đổi nào.</p>');
 }
 
 function render() {
-  renderHistory();
+  renderLog();
   document.getElementById('app').innerHTML = Object.entries(SHARDS).map(([id, sh]) => {
     const st = state[id];
     const img = iconHtml(sh);
@@ -166,33 +165,29 @@ function render() {
 
 document.getElementById('app').addEventListener('click', e => {
   const d = e.target.dataset;
+  let id;
   if (d.add) {
-    const [id, k] = d.add.split('.');
+    const [s, k] = d.add.split('.'); id = s;
     state[id].total += +k;
     for (const r in state[id].counters) state[id].counters[r] += +k;
   } else if (d.got) {
-    const [id, r] = d.got.split('.');
-    const name = prompt(`${SHARDS[id].name} → ${cap(r)} sau ${state[id].counters[r]} pull.\nTên champion (để trống cũng được):`, '');
-    if (name === null) return; // Cancel = huỷ
-    state.history.unshift({ shard: id, rarity: r, pulls: state[id].counters[r], name: name.trim(), date: new Date().toISOString() });
+    const [s, r] = d.got.split('.'); id = s;
     state[id].counters[r] = 0; state[id].got[r]++;
   } else if (d.reset) {
-    if (!confirm('Reset mercy counters của ' + SHARDS[d.reset].name + '?')) return;
-    for (const r in state[d.reset].counters) state[d.reset].counters[r] = 0;
+    id = d.reset;
+    if (!confirm('Reset mercy counters của ' + SHARDS[id].name + '?')) return;
+    for (const r in state[id].counters) state[id].counters[r] = 0;
   } else return;
-  save();
-});
-document.getElementById('history').addEventListener('click', e => {
-  const i = e.target.dataset.del;
-  if (i == null || !confirm('Xoá dòng lịch sử này?')) return;
-  const [h] = state.history.splice(+i, 1);
-  state[h.shard].got[h.rarity] = Math.max(0, state[h.shard].got[h.rarity] - 1);
+  addLog(id);
   save();
 });
 document.getElementById('app').addEventListener('change', e => {
   if (!e.target.dataset.set) return;
   const [id, r] = e.target.dataset.set.split('.');
-  state[id].counters[r] = Math.max(0, parseInt(e.target.value) || 0);
+  const v = Math.max(0, parseInt(e.target.value) || 0);
+  if (v === state[id].counters[r]) return render();
+  state[id].counters[r] = v;
+  addLog(id);
   save();
 });
 
