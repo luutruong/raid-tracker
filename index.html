@@ -29,6 +29,10 @@
   .bar div { height:100%; }
   .info { font-size:.82rem; color:var(--muted); margin-top:3px; }
   .hot { color:#7ee787; font-weight:600; }
+  .chance { font-size:1.15rem; font-weight:700; margin-left:8px; }
+  .tag { font-size:.7rem; background:var(--gold); color:#0b1522; border-radius:3px; padding:1px 4px; margin-left:4px; vertical-align:middle; }
+  header { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+  #x2.on { background:var(--gold); color:#0b1522; font-weight:700; }
   .legendary { color:var(--legendary); } .mythical { color:var(--mythical); }
   .btns { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
   button { background:#1d3046; color:var(--text); border:1px solid #2f4862; border-radius:4px; padding:5px 10px; cursor:pointer; }
@@ -39,8 +43,11 @@
 </head>
 <body>
 <header>
-  <h1>Raid Summon Mercy Tracker</h1>
-  <small style="color:var(--muted)">Dữ liệu lưu trong localStorage của trình duyệt này. Nhớ Export để backup.</small>
+  <div>
+    <h1>Raid Summon Mercy Tracker</h1>
+    <small style="color:var(--muted)">Dữ liệu lưu trong localStorage của trình duyệt này. Nhớ Export để backup.</small>
+  </div>
+  <button id="x2" title="Event 2x: Ancient, Void Legendary và Primal Mythical 0.5% → 1%"></button>
 </header>
 <main id="app"></main>
 <section id="history"></section>
@@ -51,29 +58,35 @@
   <button id="clear">Clear all</button>
 </footer>
 <script>
-// start = mercy bắt đầu sau N pull, step = % cộng thêm mỗi pull, guarantee = pull chắc chắn ra
+// base = % gốc, x2 = được nhân đôi khi bật event 2x, start = mercy bắt đầu sau N pull,
+// step = % cộng thêm mỗi pull, guarantee = pull chắc chắn ra
 const SHARDS = {
   ancient: { name: 'Ancient Shard', icon: 'icons/ancient.png', rates: {
-    legendary: { start: 200, step: 5, guarantee: 220 } } },
+    legendary: { base: 0.5, x2: true, start: 200, step: 5, guarantee: 220 } } },
   void: { name: 'Void Shard', icon: 'icons/void.png', rates: {
-    legendary: { start: 200, step: 5, guarantee: 220 } } },
+    legendary: { base: 0.5, x2: true, start: 200, step: 5, guarantee: 220 } } },
   sacred: { name: 'Sacred Shard', icon: 'icons/sacred.png', rates: {
-    legendary: { start: 12, step: 2, guarantee: 58 } } },
+    legendary: { base: 6, start: 12, step: 2, guarantee: 58 } } },
   primal: { name: 'Primal Shard', icon: 'icons/primal.png', rates: {
-    mythical: { start: 200, step: 10, guarantee: 209 } } },
+    mythical: { base: 0.5, x2: true, start: 200, step: 10, guarantee: 209 } } },
+  // base 2.5 suy từ game: counter 40 hiện 19.5% = 2.5 + (41 - 24) * 1
   cursed: { name: 'Cursed Remnant', icon: 'icons/cursed.png', rates: {
-    mythical: { start: 24, step: 1, guarantee: 121 } } },
+    mythical: { base: 2.5, start: 24, step: 1, guarantee: 121 } } },
 };
 const KEY = 'raid-mercy-v1';
 const ICON_VERSION = '202612123'; // đổi khi thay ảnh trong icons/ để tránh cache
 const cap = s => s[0].toUpperCase() + s.slice(1);
 
 // n = số pull đã làm kể từ lần cuối ra rarity này; trả về trạng thái cho pull kế tiếp
-function mercy(n, r) {
+function mercy(n, r, x2 = false) {
   const next = n + 1;
   const guaranteed = next >= r.guarantee;
+  const base = r.base * (x2 && r.x2 ? 2 : 1);
+  const bonus = Math.max(0, next - r.start) * r.step;
   return {
-    bonus: Math.max(0, next - r.start) * r.step,
+    base,
+    bonus,
+    chance: guaranteed ? 100 : Math.min(100, base + bonus),
     guaranteed,
     toStart: Math.max(0, r.start - n),
     toGuarantee: Math.max(0, r.guarantee - next),
@@ -84,9 +97,16 @@ console.assert(!mercy(218, SHARDS.ancient.rates.legendary).guaranteed, 'ancient 
 console.assert(mercy(12, SHARDS.sacred.rates.legendary).bonus === 2, 'sacred +2%');
 console.assert(mercy(11, SHARDS.sacred.rates.legendary).bonus === 0, 'sacred 0%');
 console.assert(mercy(208, SHARDS.primal.rates.mythical).guaranteed, 'primal myth 209');
+console.assert(mercy(40, SHARDS.cursed.rates.mythical).chance === 19.5, 'cursed 40 -> 19.5%');
+console.assert(mercy(0, SHARDS.ancient.rates.legendary).chance === 0.5, 'ancient 0.5%');
+console.assert(mercy(205, SHARDS.ancient.rates.legendary).chance === 30.5, 'ancient 205 -> 30.5%');
+console.assert(mercy(57, SHARDS.sacred.rates.legendary).chance === 100, 'sacred 57 -> 100%');
+console.assert(mercy(0, SHARDS.ancient.rates.legendary, true).chance === 1, 'ancient 2x 1%');
+console.assert(mercy(0, SHARDS.primal.rates.mythical, true).chance === 1, 'primal 2x 1%');
+console.assert(mercy(0, SHARDS.sacred.rates.legendary, true).chance === 6, 'sacred not 2x');
 
 function blank() {
-  const s = { log: [] }; // log: [{ shard, total, date }], mới nhất ở đầu
+  const s = { x2: false, log: [] }; // x2: event 2x đang bật; log: [{ shard, total, date }], mới nhất ở đầu
   for (const [id, sh] of Object.entries(SHARDS)) {
     s[id] = { total: 0, counters: {}, got: {} };
     for (const r in sh.rates) { s[id].counters[r] = 0; s[id].got[r] = 0; }
@@ -97,6 +117,7 @@ function load() {
   const s = blank();
   try {
     const saved = JSON.parse(localStorage.getItem(KEY)) || {};
+    s.x2 = saved.x2 === true;
     if (Array.isArray(saved.log)) s.log = saved.log
       .filter(l => l && SHARDS[l.shard])
       .map(l => ({ shard: l.shard, total: +l.total || 0, date: String(l.date || '') }));
@@ -131,22 +152,25 @@ function renderLog() {
 }
 
 function render() {
+  const b = document.getElementById('x2');
+  b.textContent = `2x: ${state.x2 ? 'ON' : 'OFF'}`;
+  b.classList.toggle('on', state.x2);
   renderLog();
   document.getElementById('app').innerHTML = Object.entries(SHARDS).map(([id, sh]) => {
     const st = state[id];
     const img = iconHtml(sh);
     const rows = Object.entries(sh.rates).map(([r, cfg]) => {
-      const n = st.counters[r], m = mercy(n, cfg);
+      const n = st.counters[r], m = mercy(n, cfg, state.x2);
       const end = cfg.guarantee;
       const pct = Math.min(100, n / end * 100);
       let info = m.guaranteed ? '<span class="hot">Pull kế tiếp chắc chắn ra!</span>'
         : m.bonus > 0 ? `<span class="hot">+${m.bonus}% mercy</span>` : `còn ${m.toStart} pull tới mercy`;
       if (!m.guaranteed) info += ` · còn ${m.toGuarantee + 1} pull tới guaranteed (pull ${cfg.guarantee})`;
       return `<div class="row">
-        <div class="top"><b class="${r}">${cap(r)}</b>
+        <div class="top"><span><b class="${r}">${cap(r)}</b><span class="chance ${m.chance > m.base ? 'hot' : ''}">${+m.chance.toFixed(1)}%</span>${state.x2 && cfg.x2 ? '<span class="tag">2x</span>' : ''}</span>
           <label>pulls since <input type="number" min="0" value="${n}" data-set="${id}.${r}"></label></div>
         <div class="bar"><div style="width:${pct}%;background:var(--${r})"></div></div>
-        <div class="info">${info} · mercy từ pull ${cfg.start + 1}, +${cfg.step}%/pull</div>
+        <div class="info">${info} · base ${m.base}% · mercy từ pull ${cfg.start + 1}, +${cfg.step}%/pull</div>
       </div>`;
     }).join('');
     const gotBtns = Object.keys(sh.rates).map(r => `<button class="${r}" data-got="${id}.${r}">Got ${cap(r)}</button>`).join('');
@@ -208,6 +232,7 @@ document.getElementById('import').onchange = async e => {
     state = load(); render();
   } catch { alert('File JSON không hợp lệ'); }
 };
+document.getElementById('x2').onclick = () => { state.x2 = !state.x2; save(); };
 document.getElementById('clear').onclick = () => {
   if (confirm('Xoá toàn bộ dữ liệu?')) { state = blank(); save(); }
 };
