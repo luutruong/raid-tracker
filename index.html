@@ -36,6 +36,10 @@
   .btns { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
   button { background:#1d3046; color:var(--text); border:1px solid #2f4862; border-radius:4px; padding:5px 10px; cursor:pointer; }
   button:hover { border-color:var(--gold); }
+  .head .tools { margin-left:auto; align-self:flex-start; display:flex; gap:6px; }
+  .tools button { padding:3px 8px; font-size:.8rem; }
+  button.danger { background:#3a1a1f; border-color:#7a2e36; color:#ff9b9b; }
+  button.danger:hover { background:#5a1f27; border-color:#ef5350; color:#fff; }
   .totals { font-size:.82rem; color:var(--muted); margin-top:10px; border-top:1px solid #22344a; padding-top:8px; }
   footer { display:flex; gap:8px; flex-wrap:wrap; }
 </style>
@@ -70,7 +74,7 @@ const SHARDS = {
     mythical: { base: 2.5, start: 24, step: 1, guarantee: 121 } } },
 };
 const KEY = 'raid-mercy-v1';
-const ICON_VERSION = '202612123'; // đổi khi thay ảnh trong icons/ để tránh cache
+const ICON_VERSION = '202612124'; // đổi khi thay ảnh trong icons/ để tránh cache
 const cap = s => s[0].toUpperCase() + s.slice(1);
 
 // n = số pull đã làm kể từ lần cuối ra rarity này; trả về trạng thái cho pull kế tiếp
@@ -170,12 +174,16 @@ function render() {
     const gotBtns = Object.keys(sh.rates).map(r => `<button class="${r}" data-got="${id}.${r}">Got ${cap(r)}</button>`).join('');
     const totals = Object.keys(sh.rates).map(r => `${cap(r)}: ${st.got[r]}`).join(' · ');
     return `<section class="card">
-      <div class="head">${img}<h2>${sh.name}</h2></div>
+      <div class="head">${img}<h2>${sh.name}</h2>
+        <div class="tools">
+          ${Object.values(sh.rates).some(r => r.x2) ? `<button class="x2 ${st.x2 ? 'on' : ''}" data-x2="${id}" title="Event 2x: nhân đôi tỉ lệ gốc">2x: ${st.x2 ? 'ON' : 'OFF'}</button>` : ''}
+          <button class="danger" data-reset="${id}">Reset</button>
+        </div>
+      </div>
       ${rows}
       <div class="btns">
         <button data-add="${id}.1">+1</button><button data-add="${id}.10">+10</button>
-        ${gotBtns}<button data-reset="${id}">Reset counters</button>
-        ${Object.values(sh.rates).some(r => r.x2) ? `<button class="x2 ${st.x2 ? 'on' : ''}" data-x2="${id}" title="Event 2x: nhân đôi tỉ lệ gốc">2x: ${st.x2 ? 'ON' : 'OFF'}</button>` : ''}
+        ${gotBtns}
       </div>
       <div class="totals">Tổng pull: ${st.total} · ${totals}</div>
     </section>`;
