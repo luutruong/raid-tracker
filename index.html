@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raid Mercy Tracker</title>
+<style>
+  :root { --bg:#0b1522; --card:#12202f; --gold:#c9a24a; --text:#e8e2cf; --muted:#8a96a6;
+          --legendary:#f0c64a; --mythical:#ef5350; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header, footer { padding:16px; max-width:1100px; margin:auto; }
+  h1 { margin:0; color:var(--gold); font-size:1.5rem; }
+  main { display:grid; grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:16px; padding:0 16px; max-width:1100px; margin:auto; }
+  .card { background:var(--card); border:1px solid var(--gold); border-radius:8px; padding:14px; }
+  .head { display:flex; gap:12px; align-items:center; margin-bottom:10px; }
+  .icon { width:84px; height:59px; object-fit:cover; border:1px solid var(--gold); border-radius:4px; flex:none; }
+  .badge { width:84px; height:59px; display:grid; place-items:center; font-size:1.6rem; font-weight:700; border:1px solid var(--gold); border-radius:4px; flex:none; }
+  .head h2 { margin:0; font-size:1.15rem; color:#e9cf6a; }
+  .row { margin:10px 0; }
+  .row .top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .row input { width:70px; background:#0b1522; color:var(--text); border:1px solid #2c3e52; border-radius:4px; padding:3px 6px; }
+  .bar { height:6px; background:#22344a; border-radius:3px; margin-top:5px; overflow:hidden; }
+  .bar div { height:100%; }
+  .info { font-size:.82rem; color:var(--muted); margin-top:3px; }
+  .hot { color:#7ee787; font-weight:600; }
+  .legendary { color:var(--legendary); } .mythical { color:var(--mythical); }
+  .btns { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  button { background:#1d3046; color:var(--text); border:1px solid #2f4862; border-radius:4px; padding:5px 10px; cursor:pointer; }
+  button:hover { border-color:var(--gold); }
+  .totals { font-size:.82rem; color:var(--muted); margin-top:10px; border-top:1px solid #22344a; padding-top:8px; }
+  footer { display:flex; gap:8px; flex-wrap:wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Raid Summon Mercy Tracker</h1>
+  <small style="color:var(--muted)">Dữ liệu lưu trong localStorage của trình duyệt này. Nhớ Export để backup.</small>
+</header>
+<main id="app"></main>
+<footer>
+  <button id="export">Export JSON</button>
+  <button id="importBtn">Import JSON</button>
+  <input type="file" id="import" accept="application/json" hidden>
+  <button id="clear">Clear all</button>
+</footer>
+<script>
+// start = mercy bắt đầu sau N pull, step = % cộng thêm mỗi pull, guarantee = pull chắc chắn ra
+const SHARDS = {
+  ancient: { name: 'Ancient Shard', icon: 'icons/ancient.png', rates: {
+    legendary: { start: 200, step: 5, guarantee: 220 } } },
+  void: { name: 'Void Shard', icon: 'icons/void.png', rates: {
+    legendary: { start: 200, step: 5, guarantee: 220 } } },
+  sacred: { name: 'Sacred Shard', icon: 'icons/sacred.png', rates: {
+    legendary: { start: 12, step: 2, guarantee: 58 } } },
+  primal: { name: 'Primal Shard', icon: 'icons/primal.png', rates: {
+    legendary: { start: 75, step: 1, guarantee: 173 }, mythical: { start: 200, step: 10, guarantee: 209 } } },
+  cursed: { name: 'Cursed Remnant', badge: ['☠', '#9b59b6'], rates: {
+    mythical: { start: 24, step: 1, guarantee: 121 } } },
+};
+const KEY = 'raid-mercy-v1';
+const cap = s => s[0].toUpperCase() + s.slice(1);
+
+// n = số pull đã làm kể từ lần cuối ra rarity này; trả về trạng thái cho pull kế tiếp
+function mercy(n, r) {
+  const next = n + 1;
+  const guaranteed = next >= r.guarantee;
+  return {
+    bonus: Math.max(0, next - r.start) * r.step,
+    guaranteed,
+    toStart: Math.max(0, r.start - n),
+    toGuarantee: Math.max(0, r.guarantee - next),
+  };
+}
+console.assert(mercy(219, SHARDS.ancient.rates.legendary).guaranteed, 'ancient leg 220');
+console.assert(!mercy(218, SHARDS.ancient.rates.legendary).guaranteed, 'ancient leg 219');
+console.assert(mercy(12, SHARDS.sacred.rates.legendary).bonus === 2, 'sacred +2%');
+console.assert(mercy(11, SHARDS.sacred.rates.legendary).bonus === 0, 'sacred 0%');
+console.assert(mercy(208, SHARDS.primal.rates.mythical).guaranteed, 'primal myth 209');
+
+function blank() {
+  const s = {};
+  for (const [id, sh] of Object.entries(SHARDS)) {
+    s[id] = { total: 0, counters: {}, got: {} };
+    for (const r in sh.rates) { s[id].counters[r] = 0; s[id].got[r] = 0; }
+  }
+  return s;
+}
+function load() {
+  const s = blank();
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY)) || {};
+    for (const id in s) if (saved[id]) {
+      s[id].total = +saved[id].total || 0;
+      for (const r in s[id].counters) {
+        s[id].counters[r] = +saved[id].counters?.[r] || 0;
+        s[id].got[r] = +saved[id].got?.[r] || 0;
+      }
+    }
+  } catch (e) { console.error('Bad saved data', e); }
+  return s;
+}
+let state = load();
+const save = () => { localStorage.setItem(KEY, JSON.stringify(state)); render(); };
+
+function render() {
+  document.getElementById('app').innerHTML = Object.entries(SHARDS).map(([id, sh]) => {
+    const st = state[id];
+    const img = sh.icon
+      ? `<img class="icon" src="${sh.icon}" alt="">`
+      : `<div class="badge" style="color:${sh.badge[1]}">${sh.badge[0]}</div>`;
+    const rows = Object.entries(sh.rates).map(([r, cfg]) => {
+      const n = st.counters[r], m = mercy(n, cfg);
+      const end = cfg.guarantee;
+      const pct = Math.min(100, n / end * 100);
+      let info = m.guaranteed ? '<span class="hot">Pull kế tiếp chắc chắn ra!</span>'
+        : m.bonus > 0 ? `<span class="hot">+${m.bonus}% mercy</span>` : `còn ${m.toStart} pull tới mercy`;
+      if (!m.guaranteed) info += ` · còn ${m.toGuarantee + 1} pull tới guaranteed (pull ${cfg.guarantee})`;
+      return `<div class="row">
+        <div class="top"><b class="${r}">${cap(r)}</b>
+          <label>pulls since <input type="number" min="0" value="${n}" data-set="${id}.${r}"></label></div>
+        <div class="bar"><div style="width:${pct}%;background:var(--${r})"></div></div>
+        <div class="info">${info} · mercy từ pull ${cfg.start + 1}, +${cfg.step}%/pull</div>
+      </div>`;
+    }).join('');
+    const gotBtns = Object.keys(sh.rates).map(r => `<button class="${r}" data-got="${id}.${r}">Got ${cap(r)}</button>`).join('');
+    const totals = Object.keys(sh.rates).map(r => `${cap(r)}: ${st.got[r]}`).join(' · ');
+    return `<section class="card">
+      <div class="head">${img}<h2>${sh.name}</h2></div>
+      ${rows}
+      <div class="btns">
+        <button data-add="${id}.1">+1</button><button data-add="${id}.10">+10</button>
+        ${gotBtns}<button data-reset="${id}">Reset counters</button>
+      </div>
+      <div class="totals">Tổng pull: ${st.total} · ${totals}</div>
+    </section>`;
+  }).join('');
+}
+
+document.getElementById('app').addEventListener('click', e => {
+  const d = e.target.dataset;
+  if (d.add) {
+    const [id, k] = d.add.split('.');
+    state[id].total += +k;
+    for (const r in state[id].counters) state[id].counters[r] += +k;
+  } else if (d.got) {
+    const [id, r] = d.got.split('.');
+    state[id].counters[r] = 0; state[id].got[r]++;
+  } else if (d.reset) {
+    if (!confirm('Reset mercy counters của ' + SHARDS[d.reset].name + '?')) return;
+    for (const r in state[d.reset].counters) state[d.reset].counters[r] = 0;
+  } else return;
+  save();
+});
+document.getElementById('app').addEventListener('change', e => {
+  if (!e.target.dataset.set) return;
+  const [id, r] = e.target.dataset.set.split('.');
+  state[id].counters[r] = Math.max(0, parseInt(e.target.value) || 0);
+  save();
+});
+
+document.getElementById('export').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
+  a.download = `raid-mercy-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+document.getElementById('importBtn').onclick = () => document.getElementById('import').click();
+document.getElementById('import').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    JSON.parse(await f.text()); // validate trước khi ghi đè
+    localStorage.setItem(KEY, await f.text());
+    state = load(); render();
+  } catch { alert('File JSON không hợp lệ'); }
+};
+document.getElementById('clear').onclick = () => {
+  if (confirm('Xoá toàn bộ dữ liệu?')) { state = blank(); save(); }
+};
+render();
+</script>
+</body>
+</html>
