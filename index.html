@@ -20,6 +20,7 @@
   #history table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--gold); border-radius:8px; font-size:.9rem; }
   #history th, #history td { padding:6px 10px; border-bottom:1px solid #22344a; text-align:left; vertical-align:middle; }
   #history th { color:var(--muted); font-weight:500; }
+  #history .up { color:#7ee787; } #history .down { color:#ff9b9b; }
   #history .icon { width:28px; height:28px; vertical-align:middle; }
   .head h2 { margin:0; font-size:1.15rem; color:#e9cf6a; }
   .row { margin:10px 0; }
@@ -140,11 +141,23 @@ const iconHtml = sh => `<img class="icon" src="${sh.icon}?version=${ICON_VERSION
 // ponytail: mỗi shard hiện chỉ track 1 rarity nên Total = counter đó; log không giới hạn, cắt bớt nếu localStorage đầy
 const addLog = id => state.log.unshift({ shard: id, total: Object.values(state[id].counters)[0], x2: state[id].x2, date: new Date().toISOString() });
 
+// diff so với dòng log trước đó của cùng shard (dòng đầu tiên của shard so với 0)
+function logDiffs(log) {
+  const last = {}, diffs = [];
+  for (let i = log.length - 1; i >= 0; i--) {
+    diffs[i] = log[i].total - (last[log[i].shard] ?? 0);
+    last[log[i].shard] = log[i].total;
+  }
+  return diffs;
+}
+console.assert(JSON.stringify(logDiffs([{ shard: 'a', total: 8 }, { shard: 'b', total: 3 }, { shard: 'a', total: 10 }])) === '[-2,3,10]', 'logDiffs');
+
 function renderLog() {
-  const rows = state.log.map(l => `<tr>
+  const diffs = logDiffs(state.log);
+  const rows = state.log.map((l, i) => `<tr>
     <td>${iconHtml(SHARDS[l.shard])}</td>
     <td>${SHARDS[l.shard].name}${l.x2 ? '<span class="tag">2x</span>' : ''}</td>
-    <td>${l.total}</td>
+    <td>${l.total}${diffs[i] ? ` <span class="${diffs[i] > 0 ? 'up' : 'down'}">(${diffs[i] > 0 ? '+' : ''}${diffs[i]})</span>` : ''}</td>
     <td>${new Date(l.date).toLocaleString('vi-VN')}</td>
   </tr>`).join('');
   document.getElementById('history').innerHTML = `<h2>Lịch sử thay đổi (${state.log.length})</h2>` +
