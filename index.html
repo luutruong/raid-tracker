@@ -14,8 +14,14 @@
   main { display:grid; grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:16px; padding:0 16px; max-width:1100px; margin:auto; }
   .card { background:var(--card); border:1px solid var(--gold); border-radius:8px; padding:14px; }
   .head { display:flex; gap:12px; align-items:center; margin-bottom:10px; }
-  .icon { width:84px; height:59px; object-fit:cover; border:1px solid var(--gold); border-radius:4px; flex:none; }
-  .badge { width:84px; height:59px; display:grid; place-items:center; font-size:1.6rem; font-weight:700; border:1px solid var(--gold); border-radius:4px; flex:none; }
+  .icon { width:72px; height:72px; object-fit:contain; border:1px solid var(--gold); border-radius:4px; flex:none; }
+  #history { max-width:1100px; margin:16px auto 0; padding:0 16px; }
+  #history h2 { color:var(--gold); font-size:1.15rem; }
+  #history table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--gold); border-radius:8px; font-size:.9rem; }
+  #history th, #history td { padding:6px 10px; border-bottom:1px solid #22344a; text-align:left; vertical-align:middle; }
+  #history th { color:var(--muted); font-weight:500; }
+  #history .icon { width:28px; height:28px; vertical-align:middle; margin-right:6px; }
+  #history button { padding:2px 8px; }
   .head h2 { margin:0; font-size:1.15rem; color:#e9cf6a; }
   .row { margin:10px 0; }
   .row .top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
@@ -38,6 +44,7 @@
   <small style="color:var(--muted)">Dữ liệu lưu trong localStorage của trình duyệt này. Nhớ Export để backup.</small>
 </header>
 <main id="app"></main>
+<section id="history"></section>
 <footer>
   <button id="export">Export JSON</button>
   <button id="importBtn">Import JSON</button>
@@ -55,7 +62,7 @@ const SHARDS = {
     legendary: { start: 12, step: 2, guarantee: 58 } } },
   primal: { name: 'Primal Shard', icon: 'icons/primal.png', rates: {
     legendary: { start: 75, step: 1, guarantee: 173 }, mythical: { start: 200, step: 10, guarantee: 209 } } },
-  cursed: { name: 'Cursed Remnant', badge: ['☠', '#9b59b6'], rates: {
+  cursed: { name: 'Cursed Remnant', icon: 'icons/cursed.png', rates: {
     mythical: { start: 24, step: 1, guarantee: 121 } } },
 };
 const KEY = 'raid-mercy-v1';
@@ -79,7 +86,7 @@ console.assert(mercy(11, SHARDS.sacred.rates.legendary).bonus === 0, 'sacred 0%'
 console.assert(mercy(208, SHARDS.primal.rates.mythical).guaranteed, 'primal myth 209');
 
 function blank() {
-  const s = {};
+  const s = { history: [] }; // history: [{ shard, rarity, pulls, name, date }], mới nhất ở đầu
   for (const [id, sh] of Object.entries(SHARDS)) {
     s[id] = { total: 0, counters: {}, got: {} };
     for (const r in sh.rates) { s[id].counters[r] = 0; s[id].got[r] = 0; }
@@ -90,7 +97,10 @@ function load() {
   const s = blank();
   try {
     const saved = JSON.parse(localStorage.getItem(KEY)) || {};
-    for (const id in s) if (saved[id]) {
+    if (Array.isArray(saved.history)) s.history = saved.history
+      .filter(h => h && SHARDS[h.shard]?.rates[h.rarity])
+      .map(h => ({ shard: h.shard, rarity: h.rarity, pulls: +h.pulls || 0, name: String(h.name || ''), date: String(h.date || '') }));
+    for (const id in SHARDS) if (saved[id]) {
       s[id].total = +saved[id].total || 0;
       for (const r in s[id].counters) {
         s[id].counters[r] = +saved[id].counters?.[r] || 0;
@@ -103,12 +113,28 @@ function load() {
 let state = load();
 const save = () => { localStorage.setItem(KEY, JSON.stringify(state)); render(); };
 
+const esc = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const iconHtml = sh => `<img class="icon" src="${sh.icon}" alt="">`;
+
+function renderHistory() {
+  const rows = state.history.map((h, i) => `<tr>
+    <td>${new Date(h.date).toLocaleString('vi-VN')}</td>
+    <td>${iconHtml(SHARDS[h.shard])}${SHARDS[h.shard].name}</td>
+    <td class="${h.rarity}">${cap(h.rarity)}</td>
+    <td>${esc(h.name) || '—'}</td>
+    <td>sau ${h.pulls} pull</td>
+    <td><button data-del="${i}" title="Xoá">✕</button></td>
+  </tr>`).join('');
+  document.getElementById('history').innerHTML = `<h2>Lịch sử Legendary / Mythical (${state.history.length})</h2>` +
+    (rows ? `<table><tr><th>Ngày</th><th>Shard</th><th>Rarity</th><th>Champion</th><th>Pity</th><th></th></tr>${rows}</table>`
+          : '<p class="info">Chưa có. Bấm "Got Legendary/Mythical" để ghi lại.</p>');
+}
+
 function render() {
+  renderHistory();
   document.getElementById('app').innerHTML = Object.entries(SHARDS).map(([id, sh]) => {
     const st = state[id];
-    const img = sh.icon
-      ? `<img class="icon" src="${sh.icon}" alt="">`
-      : `<div class="badge" style="color:${sh.badge[1]}">${sh.badge[0]}</div>`;
+    const img = iconHtml(sh);
     const rows = Object.entries(sh.rates).map(([r, cfg]) => {
       const n = st.counters[r], m = mercy(n, cfg);
       const end = cfg.guarantee;
@@ -145,11 +171,21 @@ document.getElementById('app').addEventListener('click', e => {
     for (const r in state[id].counters) state[id].counters[r] += +k;
   } else if (d.got) {
     const [id, r] = d.got.split('.');
+    const name = prompt(`${SHARDS[id].name} → ${cap(r)} sau ${state[id].counters[r]} pull.\nTên champion (để trống cũng được):`, '');
+    if (name === null) return; // Cancel = huỷ
+    state.history.unshift({ shard: id, rarity: r, pulls: state[id].counters[r], name: name.trim(), date: new Date().toISOString() });
     state[id].counters[r] = 0; state[id].got[r]++;
   } else if (d.reset) {
     if (!confirm('Reset mercy counters của ' + SHARDS[d.reset].name + '?')) return;
     for (const r in state[d.reset].counters) state[d.reset].counters[r] = 0;
   } else return;
+  save();
+});
+document.getElementById('history').addEventListener('click', e => {
+  const i = e.target.dataset.del;
+  if (i == null || !confirm('Xoá dòng lịch sử này?')) return;
+  const [h] = state.history.splice(+i, 1);
+  state[h.shard].got[h.rarity] = Math.max(0, state[h.shard].got[h.rarity] - 1);
   save();
 });
 document.getElementById('app').addEventListener('change', e => {
