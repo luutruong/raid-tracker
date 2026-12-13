@@ -194,7 +194,7 @@ function renderLog() {
     <span>Trang ${logPage + 1} / ${pages}</span>
     <button data-page="1" ${logPage === pages - 1 ? 'disabled' : ''}>Sau ›</button></div>` : '';
   document.getElementById('history').innerHTML = `<h2>Lịch sử thay đổi (${state.log.length})</h2>` +
-    (rows ? `<div class="wrap"><table><tr><th>Icon</th><th>Type</th><th>Event</th><th>Total</th><th>Shards</th><th class="date">Date</th></tr>${rows}</table></div>${pager}`
+    (rows ? `<div class="wrap"><table><tr><th>Icon</th><th>Type</th><th>Event</th><th>Pulls since</th><th>Shards</th><th class="date">Date</th></tr>${rows}</table></div>${pager}`
           : '<p class="info">Chưa có thay đổi nào.</p>');
 }
 
