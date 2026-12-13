@@ -23,7 +23,7 @@
   #history .date { text-align:right; }
   #history tr.got.legendary td { background:rgba(240,198,74,.12); }
   #history tr.got.mythical td { background:rgba(239,83,80,.12); }
-  #history .gotTag { font-size:.75rem; font-weight:600; margin-left:6px; }
+  #history .pager { display:flex; justify-content:center; align-items:center; gap:12px; margin-top:8px; font-size:.85rem; color:var(--muted); }
   #history th, #history td { padding:6px 10px; border-bottom:1px solid #22344a; text-align:left; vertical-align:middle; }
   #history th { color:var(--muted); font-weight:500; }
   #history .up { color:#7ee787; } #history .down { color:#ff9b9b; }
@@ -134,7 +134,7 @@ function load() {
     const saved = JSON.parse(localStorage.getItem(KEY)) || {};
     if (Array.isArray(saved.log)) s.log = saved.log
       .filter(l => l && SHARDS[l.shard])
-      .map(l => ({ shard: l.shard, total: +l.total || 0, owned: l.owned == null ? null : +l.owned || 0, x2: l.x2 === true, got: SHARDS[l.shard].rates[l.got] ? l.got : undefined, date: String(l.date || '') }));
+      .map(l => ({ shard: l.shard, total: +l.total || 0, owned: l.owned == null ? null : +l.owned || 0, x2: l.x2 === true, event: typeof l.event === 'string' ? l.event : SHARDS[l.shard].rates[l.got] ? 'got:' + l.got : undefined, date: String(l.date || '') }));
     for (const id in SHARDS) if (saved[id]) {
       s[id].total = +saved[id].total || 0;
       s[id].owned = Math.max(0, +saved[id].owned || 0);
@@ -153,8 +153,14 @@ const save = () => { localStorage.setItem(KEY, JSON.stringify(state)); render();
 const iconHtml = sh => `<img class="icon" src="${sh.icon}?version=${ICON_VERSION}" alt="">`;
 
 // ponytail: mỗi shard hiện chỉ track 1 rarity nên Total = counter đó; log không giới hạn, cắt bớt nếu localStorage đầy
-// got: rarity vừa ra (chỉ có ở dòng Got) để highlight trong log
-const addLog = (id, got) => state.log.unshift({ shard: id, total: Object.values(state[id].counters)[0], owned: state[id].owned, x2: state[id].x2, got, date: new Date().toISOString() });
+// event: add1 | add10 | got:<rarity> | reset | owned
+const EVENTS = { add1: '+1', add10: '+10', reset: 'Reset', owned: 'Cập nhật shards' };
+const PAGE_SIZE = 15;
+let logPage = 0;
+const addLog = (id, event) => {
+  state.log.unshift({ shard: id, total: Object.values(state[id].counters)[0], owned: state[id].owned, x2: state[id].x2, event, date: new Date().toISOString() });
+  logPage = 0; // về trang đầu để thấy dòng mới
+};
 
 // diff so với dòng log trước đó của cùng shard (dòng đầu tiên của shard so với 0)
 function logDiffs(log) {
@@ -169,15 +175,26 @@ console.assert(JSON.stringify(logDiffs([{ shard: 'a', total: 8 }, { shard: 'b', 
 
 function renderLog() {
   const diffs = logDiffs(state.log);
-  const rows = state.log.map((l, i) => `<tr${l.got ? ` class="got ${l.got}"` : ''}>
+  const pages = Math.max(1, Math.ceil(state.log.length / PAGE_SIZE));
+  logPage = Math.min(Math.max(0, logPage), pages - 1);
+  const start = logPage * PAGE_SIZE;
+  const rows = state.log.slice(start, start + PAGE_SIZE).map((l, j) => {
+    const i = start + j, got = l.event?.startsWith('got:') && SHARDS[l.shard].rates[l.event.slice(4)] && l.event.slice(4);
+    return `<tr${got ? ` class="got ${got}"` : ''}>
     <td>${iconHtml(SHARDS[l.shard])}</td>
-    <td>${SHARDS[l.shard].name}${l.x2 ? '<span class="tag">2x</span>' : ''}${l.got ? `<span class="gotTag ${l.got}">Got ${cap(l.got)}</span>` : ''}</td>
+    <td>${SHARDS[l.shard].name}${l.x2 ? '<span class="tag">2x</span>' : ''}</td>
+    <td>${got ? `<b class="${got}">Got ${cap(got)}</b>` : EVENTS[l.event] ?? '—'}</td>
     <td>${l.total}${diffs[i] ? ` <span class="${diffs[i] > 0 ? 'up' : 'down'}">(${diffs[i] > 0 ? '+' : ''}${diffs[i]})</span>` : ''}</td>
     <td>${l.owned ?? '—'}</td>
     <td class="date">${new Date(l.date).toLocaleString('vi-VN')}</td>
-  </tr>`).join('');
+  </tr>`;
+  }).join('');
+  const pager = pages > 1 ? `<div class="pager">
+    <button data-page="-1" ${logPage === 0 ? 'disabled' : ''}>‹ Trước</button>
+    <span>Trang ${logPage + 1} / ${pages}</span>
+    <button data-page="1" ${logPage === pages - 1 ? 'disabled' : ''}>Sau ›</button></div>` : '';
   document.getElementById('history').innerHTML = `<h2>Lịch sử thay đổi (${state.log.length})</h2>` +
-    (rows ? `<div class="wrap"><table><tr><th>Icon</th><th>Type</th><th>Total</th><th>Shards</th><th class="date">Date</th></tr>${rows}</table></div>`
+    (rows ? `<div class="wrap"><table><tr><th>Icon</th><th>Type</th><th>Event</th><th>Total</th><th>Shards</th><th class="date">Date</th></tr>${rows}</table></div>${pager}`
           : '<p class="info">Chưa có thay đổi nào.</p>');
 }
 
@@ -222,9 +239,9 @@ function render() {
 
 document.getElementById('app').addEventListener('click', e => {
   const d = e.target.dataset;
-  let id, got;
+  let id, event;
   if (d.add) {
-    const [s, k] = d.add.split('.'); id = s;
+    const [s, k] = d.add.split('.'); id = s; event = 'add' + k;
     if (state[id].owned < +k) return;
     state[id].owned -= +k;
     state[id].total += +k;
@@ -234,17 +251,22 @@ document.getElementById('app').addEventListener('click', e => {
     if (state[id].owned < 1) return;
     state[id].owned--; state[id].total++; // Got = mở 1 shard
     state[id].counters[r] = 0; state[id].got[r]++;
-    got = r;
+    event = 'got:' + r;
   } else if (d.reset) {
-    id = d.reset;
+    id = d.reset; event = 'reset';
     if (!confirm('Reset mercy counters của ' + SHARDS[id].name + '?')) return;
     for (const r in state[id].counters) state[id].counters[r] = 0;
   } else if (d.x2) {
     state[d.x2].x2 = !state[d.x2].x2;
     return save(); // bật/tắt 2x không phải thay đổi counter, không ghi log
   } else return;
-  addLog(id, got);
+  addLog(id, event);
   save();
+});
+document.getElementById('history').addEventListener('click', e => {
+  if (!e.target.dataset.page) return;
+  logPage += +e.target.dataset.page;
+  renderLog();
 });
 document.getElementById('app').addEventListener('change', e => {
   const id = e.target.dataset.owned;
@@ -252,7 +274,7 @@ document.getElementById('app').addEventListener('change', e => {
   const v = Math.max(0, parseInt(e.target.value) || 0);
   if (v === state[id].owned) return render();
   state[id].owned = v;
-  addLog(id);
+  addLog(id, 'owned');
   save();
 });
 
